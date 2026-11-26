@@ -479,8 +479,8 @@ export default function WorkoutSessionPage() {
 
   /**
    * What to preset each set to: last time's sets (same count and types), with
-   * the working sets pushed one step on by the progression calculator — a bit
-   * more load, or one more rep (see lib/progression). Empty if never trained.
+   * the working sets pushed one step on by the progression calculator — one weight
+   * for all sets: same weight with more reps, or a step up at the top of the range (see lib/progression). Empty if never trained.
    */
   async function presetsFor(exerciseId: string): Promise<Prescription[]> {
     const history = await getExerciseHistory(exerciseId, { limit: HISTORY_LOOKBACK }).catch(() => null);
@@ -490,7 +490,6 @@ export default function WorkoutSessionPage() {
     return prescribeSession(last.sets, {
       weighted: exercise?.exercise_type === "weighted",
       increment: weightStep(parseEquipment(exercise?.equipment)),
-      daysSince: (Date.now() - new Date(last.date).getTime()) / 86_400_000,
     });
   }
 
