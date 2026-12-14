@@ -89,14 +89,20 @@ export function workoutEndTime(session: WorkoutSession, now: number): string {
   return new Date(last).toISOString();
 }
 
-/**
- * Whether anything was actually done in this session. A session with no
- * completed set is not a workout — closing one out as "0m" polluted History,
- * the streak and the counts, so empty ones are deleted instead (see
- * useStartOrResumeWorkout, the 3h auto-end and Finish on the session page).
- */
+/** Whether any set was ticked off — what Finish needs to save a workout. */
 export function hasCompletedSets(session: WorkoutSession): boolean {
   return session.exercises.some((we) => we.sets.some((s) => s.completed));
+}
+
+/**
+ * Whether the lifter entered anything at all, ticked or just typed. An
+ * abandoned session is only deleted without asking when this is false
+ * (suggestions live in target_*, so untouched presets don't count).
+ */
+export function hasLoggedSets(session: WorkoutSession): boolean {
+  return session.exercises.some((we) =>
+    we.sets.some((s) => s.completed || s.actual_weight !== null || s.actual_reps !== null),
+  );
 }
 
 /** Elapsed time as mm:ss / h:mm:ss, for the live session clock. */

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { MAX_WORKOUT_MS, hasCompletedSets, matchesEquipment, workoutEndTime } from "./format.ts";
+import { MAX_WORKOUT_MS, hasCompletedSets, hasLoggedSets, matchesEquipment, workoutEndTime } from "./format.ts";
 import type { WorkoutSession } from "../types/index.ts";
 
 const set = (completed: boolean, completed_at: string | null = null) =>
@@ -21,6 +21,15 @@ test("an empty or untouched session has nothing completed", () => {
 
 test("one completed set is enough to count as a workout", () => {
   assert.equal(hasCompletedSets(session([set(false), set(true, "2026-01-01T10:30:00Z")], "2026-01-01T10:00:00Z")), true);
+});
+
+test("typed numbers count as logged even when no set is ticked; suggestions don't", () => {
+  const s = (fields: object) =>
+    session([{ ...set(false), actual_weight: null, actual_reps: null, target_weight: 60, target_reps: 10, ...fields }], "2026-01-01T10:00:00Z");
+  assert.equal(hasLoggedSets(s({})), false);
+  assert.equal(hasLoggedSets(s({ actual_weight: 60 })), true);
+  assert.equal(hasLoggedSets(s({ actual_reps: 10 })), true);
+  assert.equal(hasLoggedSets(s({ completed: true })), true);
 });
 
 test("a workout past the 3h cap ends at its last completed set, not now", () => {
