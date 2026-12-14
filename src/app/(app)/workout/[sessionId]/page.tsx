@@ -26,7 +26,7 @@ import {
   useSwapExercise,
 } from "@/hooks/use-workout-session";
 import type { SetPatch } from "@/hooks/use-workout-session";
-import { freshlyStarted, useDeleteWorkout, usePatchWorkout, useWorkout } from "@/hooks/use-workouts";
+import { freshlyStarted, useCloseOutWorkout, useDeleteWorkout, usePatchWorkout, useWorkout } from "@/hooks/use-workouts";
 import { getExerciseHistory } from "@/lib/api/exercises";
 import { parseEquipment, weightStep } from "@/lib/equipment";
 import { MAX_WORKOUT_MS, formatElapsed, hasCompletedSets, shortMuscleName, workoutEndTime } from "@/lib/format";
@@ -179,29 +179,22 @@ export default function WorkoutSessionPage() {
   // "Resume" button, old link), send it to its read-only history page. The
   // finish screen itself (`summary`) stays up until dismissed.
   // Past 3 hours it's no longer a live workout: close it out at the last
-  // logged set (see workoutEndTime). Once saved, the redirect below sends it
+  // logged set (see closeOutWorkout). Once saved, the redirect below sends it
   // to its history page.
   //
   // A timer to the deadline, not a check on a per-second page clock (that
   // clock re-rendered the whole workout every second). If closing it fails
   // (the failure is toasted by the mutation) it tries again — it used to
-  // give up for good. A session with nothing completed is deleted, not saved
-  // as a "0m" workout.
-  const { mutateAsync: finishAsync } = patchWorkout;
-  const { mutateAsync: discardAsync } = deleteWorkout;
+  // give up for good.
+  const { mutateAsync: closeOutAsync } = useCloseOutWorkout(sessionId);
   const startedAt = session?.started_at;
   const isCompleted = !!session?.completed_at;
   useEffect(() => {
     if (!startedAt || isCompleted || summary) return;
     let retry: ReturnType<typeof setTimeout> | undefined;
     const run = async () => {
-      const latest = qc.getQueryData<WorkoutSession>(["workouts", sessionId]);
-      if (!latest || latest.completed_at) return;
       try {
-        if (hasCompletedSets(latest)) {
-          await finishAsync({ completed_at: workoutEndTime(latest, nowMs()) });
-        } else {
-          await discardAsync(sessionId);
+        if (!(await closeOutAsync())) {
           localStorage.removeItem(ORDER_KEY_PREFIX + sessionId);
           clearRestTimer(sessionId);
           router.replace("/home");
@@ -215,7 +208,7 @@ export default function WorkoutSessionPage() {
       clearTimeout(timer);
       clearTimeout(retry);
     };
-  }, [startedAt, isCompleted, summary, qc, sessionId, finishAsync, discardAsync, router]);
+  }, [startedAt, isCompleted, summary, sessionId, closeOutAsync, router]);
 
   const alreadyCompleted = !!session?.completed_at && !summary;
   useEffect(() => {

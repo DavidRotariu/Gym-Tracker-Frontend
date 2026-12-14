@@ -2,14 +2,59 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tansta
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import * as workoutsApi from "@/lib/api/workouts";
-import { MAX_WORKOUT_MS, hasCompletedSets, workoutEndTime } from "@/lib/format";
+import { ApiRequestError } from "@/lib/api/client";
+import { MAX_WORKOUT_MS, hasLoggedSets, workoutEndTime } from "@/lib/format";
 import type { WorkoutPatch } from "@/lib/api/workouts";
-import type { WorkoutSessionSummary } from "@/types";
+import type { WorkoutSession, WorkoutSessionSummary } from "@/types";
 import { sessionWrite, sessionWriteKey } from "./use-workout-session";
 
+/**
+ * Ends an abandoned workout: saved if anything was logged, deleted if not.
+ * Decides on the server's copy, never the cache — a tab left open since the
+ * start still shows it empty, and used to delete workouts logged elsewhere.
+ * Returns the finished session, or null if it's gone.
+ */
+async function closeOutWorkout(qc: QueryClient, id: string): Promise<WorkoutSession | null> {
+  const latest = await workoutsApi.getWorkout(id).catch((err) => {
+    if (err instanceof ApiRequestError && err.status === 404) return null;
+    throw err;
+  });
+  if (!latest) return null;
+  if (!latest.completed_at) {
+    if (!hasLoggedSets(latest)) {
+      await workoutsApi.deleteWorkout(id);
+      return null;
+    }
+    latest.completed_at = workoutEndTime(latest, Date.now());
+    await workoutsApi.patchWorkout(id, { completed_at: latest.completed_at });
+    invalidateExerciseHistory(qc);
+  }
+  qc.setQueryData(["workouts", id], latest);
+  return latest;
+}
+
+/**
+ * Loading the list also closes out abandoned workouts, so a forgotten Finish
+ * shows up in History, the streak and "Up next" as soon as the app is opened.
+ */
 const historyQuery = {
   queryKey: ["workouts"],
-  queryFn: () => workoutsApi.getWorkouts({ limit: 50 }),
+  queryFn: async ({ client: qc }: { client: QueryClient }) => {
+    const list = await workoutsApi.getWorkouts({ limit: 50 });
+    const closed = await Promise.all(
+      list.map(async (s) => {
+        // Edits still queued on this device: the server's copy isn't complete yet.
+        if (s.completed_at || isLiveSession(s) || qc.isMutating({ mutationKey: sessionWriteKey(s.id) })) return s;
+        try {
+          const done = await closeOutWorkout(qc, s.id);
+          return done && { ...s, completed_at: done.completed_at };
+        } catch {
+          return s; // still open; the next load tries again
+        }
+      }),
+    );
+    return closed.filter((s) => s !== null);
+  },
 };
 
 /** A finished/deleted workout changes every exercise's "previous" values and PRs. */
@@ -85,25 +130,8 @@ export function useStartOrResumeWorkout() {
       // stale list as-is, so a second tab (or device) that had loaded the list
       // before a workout was started elsewhere went on to start another one.
       const history = await qc.fetchQuery({ ...historyQuery, staleTime: 0 });
-      let open = history.find((s) => !s.completed_at);
-      // Abandoned (past the 3h cap): close it out instead of "resuming" it —
-      // opening it would only auto-end it and land on its history page.
-      if (open && !isLiveSession(open)) {
-        const stale = await workoutsApi.getWorkout(open.id);
-        // Nothing was logged: that's not a workout, so drop it rather than
-        // saving a "0m" entry that shows in History and counts for the streak.
-        if (hasCompletedSets(stale)) {
-          await workoutsApi.patchWorkout(open.id, {
-            completed_at: workoutEndTime(stale, Date.now()),
-          });
-        } else {
-          await workoutsApi.deleteWorkout(open.id);
-        }
-        qc.invalidateQueries({ queryKey: ["workouts"] });
-        invalidateExerciseHistory(qc);
-        open = undefined;
-      }
-      let id = open?.id;
+      // Abandoned ones (past the 3h cap) were closed out by that fetch.
+      let id = history.find((s) => isLiveSession(s))?.id;
       if (!id) {
         id = (await start.mutateAsync(splitId)).id;
         freshlyStarted.add(id);
@@ -153,6 +181,19 @@ export function usePatchWorkout(id: string) {
       qc.invalidateQueries({ queryKey: ["workouts"] });
       qc.invalidateQueries({ queryKey: ["workouts", id] });
     },
+  });
+}
+
+/** The session page's 3h auto-end. Queued behind its set writes, so the
+ *  server's copy is complete by the time closeOutWorkout reads it. */
+export function useCloseOutWorkout(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationKey: sessionWriteKey(id),
+    scope: sessionWrite(qc, id).scope,
+    meta: { failure: "Workout not finished — it's still open." },
+    mutationFn: () => closeOutWorkout(qc, id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["workouts"], exact: true }),
   });
 }
 
