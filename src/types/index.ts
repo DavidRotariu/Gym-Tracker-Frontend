@@ -61,7 +61,7 @@ export interface Split {
   default_exercise_ids?: string[];
 }
 
-export type SetType = "standard" | "warmup" | "drop" | "myorep";
+export type SetType = "standard" | "warmup" | "drop" | "failure";
 
 export interface Set {
   id: string;

@@ -87,7 +87,7 @@ export function prescribe(
  * Last session's sets → this session's presets, one per performed set (same
  * count, same set types). A set with no reps was never done (history carries
  * no `completed` flag, see QA_AUDIT EX-004) and is dropped. Only weighted
- * standard sets are progressed; warm-ups, drop sets, myo-reps, bodyweight and
+ * standard sets are progressed; warm-ups, drop sets, failure sets, bodyweight and
  * timed sets are carried over as they were.
  */
 export function prescribeSession(

@@ -5,7 +5,7 @@ export const SET_TYPE_LABEL: Record<SetType, string> = {
   standard: "Standard",
   warmup: "Warm-up",
   drop: "Drop",
-  myorep: "Myo-rep",
+  failure: "Failure",
 };
 
 /** Compact glyph used inside dense set rows. */
@@ -13,14 +13,14 @@ export const SET_TYPE_SHORT: Record<SetType, string> = {
   standard: "W",
   warmup: "WU",
   drop: "DS",
-  myorep: "MR",
+  failure: "F",
 };
 
 export const SET_TYPE_ORDER: SetType[] = [
   "standard",
   "warmup",
   "drop",
-  "myorep",
+  "failure",
 ];
 
 /* Set types are categories, not states — so they use the categorical hues
@@ -30,7 +30,7 @@ export const SET_TYPE_STYLES: Record<SetType, string> = {
   standard: "bg-fill text-label-secondary",
   warmup: "bg-blue-soft text-blue",
   drop: "bg-purple-soft text-purple",
-  myorep: "bg-teal-soft text-teal",
+  failure: "bg-teal-soft text-teal",
 };
 
 /**

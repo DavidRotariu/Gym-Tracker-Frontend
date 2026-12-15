@@ -52,14 +52,14 @@ const set = (n: number, type: LastSet["set_type"], w: number | null, r: number |
 
 test("prescribeSession keeps set count/types and only progresses weighted standard sets", () => {
   const out = prescribeSession(
-    [set(2, "standard", 80, 10), set(1, "warmup", 40, 10, null), set(3, "standard", 80, 12), set(4, "myorep", 70, 8, 0)],
+    [set(2, "standard", 80, 10), set(1, "warmup", 40, 10, null), set(3, "standard", 80, 12), set(4, "failure", 70, 8, 0)],
     { weighted: true, increment: 2.5 },
   );
   assert.deepEqual(out, [
     { set_type: "warmup", weight: 40, reps: 10 },
     { set_type: "standard", weight: 80, reps: 11 },
     { set_type: "standard", weight: 80, reps: 12 },
-    { set_type: "myorep", weight: 70, reps: 8 },
+    { set_type: "failure", weight: 70, reps: 8 },
   ]);
   const bw = prescribeSession([set(1, "standard", null, 10, null)], { weighted: false, increment: 2.5 });
   assert.deepEqual(bw, [{ set_type: "standard", weight: null, reps: 10 }]);

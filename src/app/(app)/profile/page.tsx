@@ -76,8 +76,8 @@ const SET_TYPE_DESCRIPTIONS: { type: SetType; description: string }[] = [
     description: "Straight after a working set, drop the weight and keep going with no rest.",
   },
   {
-    type: "myorep",
-    description: "A short rest-pause burst right after a working set — a few more reps without fully resetting.",
+    type: "failure",
+    description: "A set pushed until you can't complete another rep.",
   },
 ];
 

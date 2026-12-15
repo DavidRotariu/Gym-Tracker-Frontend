@@ -18,7 +18,8 @@ export function getDb(): MockDB {
   if (typeof window !== "undefined") {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
-      cache = JSON.parse(raw) as MockDB;
+      // Demo data saved before "myorep" became "failure" (the live API's name).
+      cache = JSON.parse(raw.replaceAll('"myorep"', '"failure"')) as MockDB;
       return cache;
     }
   }
