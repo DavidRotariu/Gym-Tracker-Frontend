@@ -63,6 +63,12 @@ const profilePictures = new Map<string, Blob>();
 const PROFILE_PICTURE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 const PROFILE_PICTURE_MAX_BYTES = 5 * 1024 * 1024;
 
+// The live API's SetType enum, spelled out rather than taken from the app's own
+// list: the mock must reject what the server would, or a mismatch stays hidden.
+const API_SET_TYPES = ["standard", "warmup", "drop", "failure"];
+const badSetType = (body: Partial<Set>) =>
+  body.set_type !== undefined && !API_SET_TYPES.includes(body.set_type);
+
 export const handlers = [
   http.post("/auth/signup", async ({ request }) => {
     const body = (await request.json()) as { email: string; password: string };
@@ -523,6 +529,7 @@ export const handlers = [
     if (!session) return errorResponse(404, "Exercise not found.");
     const we = session.exercises.find((e) => e.id === weId)!;
     const body = (await request.json()) as Omit<Set, "id" | "completed_at">;
+    if (badSetType(body)) return errorResponse(422, "Unknown set type.");
     if (we.sets.some((s) => s.set_number === body.set_number)) {
       return errorResponse(409, "You cannot add this set.");
     }
@@ -551,6 +558,7 @@ export const handlers = [
     }
     if (!target) return errorResponse(404, "Set not found.");
     const patch = (await request.json()) as Partial<Set>;
+    if (badSetType(patch)) return errorResponse(422, "Unknown set type.");
     Object.assign(target, patch);
     if (patch.completed && !target.completed_at) {
       target.completed_at = new Date().toISOString();
