@@ -1,5 +1,6 @@
 import { EQUIPMENT, type EquipmentType } from "@/lib/equipment";
 import type {
+  CardioField,
   Exercise,
   ExerciseType,
   Muscle,
@@ -156,7 +157,21 @@ const EXERCISE_NAMES: {
   { id: 110, name: "Barbell Hip Thrust", muscle: "glutes" },
   { id: 111, name: "Lever Hip Thrust", muscle: "glutes" },
   { id: 112, name: "Hyperextension", muscle: "glutes" },
+  // Cardio
+  { id: 120, name: "Treadmill", muscle: "cardio" },
+  { id: 121, name: "Rowing Machine", muscle: "cardio" },
+  { id: 122, name: "Stair Climber", muscle: "cardio" },
+  { id: 123, name: "Jump Rope", muscle: "cardio" },
+  { id: 124, name: "Boxing", muscle: "cardio" },
 ];
+
+const CARDIO_FIELDS: Record<number, CardioField[]> = {
+  120: ["incline", "speed", "distance"],
+  121: ["distance", "resistance", "cadence"],
+  122: ["level", "floors", "steps"],
+  123: ["jumps"],
+  124: [],
+};
 
 /** Movements with no external load — everything else defaults to "weighted". */
 const BODY_WEIGHT_EXERCISE_IDS = new Set([13, 21, 72, 80, 82, 83, 85]);
@@ -216,9 +231,12 @@ const EXERCISES: Exercise[] = EXERCISE_NAMES.map((e) => ({
   id: String(e.id),
   name: e.name,
   muscle_id: muscleId(e.muscle),
-  exercise_type: (BODY_WEIGHT_EXERCISE_IDS.has(e.id)
-    ? "body_weight"
-    : "weighted") as ExerciseType,
+  exercise_type: (CARDIO_FIELDS[e.id]
+    ? "timer"
+    : BODY_WEIGHT_EXERCISE_IDS.has(e.id)
+      ? "body_weight"
+      : "weighted") as ExerciseType,
+  cardio_fields: CARDIO_FIELDS[e.id] ?? null,
   thumbnail_url: null,
   video_url: null,
   rest_time: 90,
@@ -507,6 +525,17 @@ export function createSeedData(): MockDB {
       nextId,
     ),
   ];
+
+  // Cardio from before segments existed: seconds in actual_reps, nothing else.
+  sessions.push(
+    buildHistorySession(
+      nextId.workoutSession++,
+      15,
+      null,
+      [120, 124].map((exerciseId) => ({ exerciseId, sets: [{ type: "standard", w: 0, r: 900, rir: 0 }] })),
+      nextId,
+    ),
+  );
 
   // one in-progress ad-hoc session (no completed_at) for continuity testing
   const inProgress: WorkoutSession & { user_id: string } = {

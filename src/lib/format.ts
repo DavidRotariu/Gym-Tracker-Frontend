@@ -101,7 +101,9 @@ export function hasCompletedSets(session: WorkoutSession): boolean {
  */
 export function hasLoggedSets(session: WorkoutSession): boolean {
   return session.exercises.some((we) =>
-    we.sets.some((s) => s.completed || s.actual_weight !== null || s.actual_reps !== null),
+    we.sets.some(
+      (s) => s.completed || s.actual_weight !== null || s.actual_reps !== null || s.duration_seconds != null,
+    ),
   );
 }
 

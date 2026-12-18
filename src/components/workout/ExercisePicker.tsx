@@ -4,7 +4,10 @@ import { useMounted } from "@/hooks/use-mounted";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { MediaThumb } from "@/components/ui/MediaThumb";
 import { PresenceLayer, Scrim, Sheet } from "@/components/ui/Sheet";
-import { useExercises, useLastSet } from "@/hooks/use-exercises";
+import { useExerciseHistory, useExercises, useLastSet } from "@/hooks/use-exercises";
+import { useInclineUnit } from "@/hooks/use-incline-unit";
+import { formatSegment, segmentSeconds, showsMetres } from "@/lib/cardio";
+import { lastPerformed } from "@/lib/progression";
 import { readFavoriteIds } from "@/hooks/use-favorites";
 import { useMuscles } from "@/hooks/use-muscles";
 import {
@@ -445,7 +448,11 @@ function ExercisePreview({
 }) {
   const mounted = useMounted();
   const reduceMotion = useReducedMotion();
-  const { data: lastSet, isLoading: lastSetLoading } = useLastSet(exercise?.id ?? null);
+  const isCardio = !!exercise?.cardio_fields;
+  const { data: lastSet, isLoading: lastSetLoading } = useLastSet(isCardio ? null : (exercise?.id ?? null));
+  const { data: history, isLoading: historyLoading } = useExerciseHistory(isCardio ? exercise.id : null, 5);
+  const inclineUnit = useInclineUnit();
+  const lastCardio = isCardio ? lastPerformed(history) : undefined;
 
   useEffect(() => {
     if (!exercise) return;
@@ -502,7 +509,26 @@ function ExercisePreview({
               {/* The whole point of a quick peek mid-picker: "did I already
                   do this, and with what?" — without leaving to the full
                   exercise history page. */}
-              {!lastSetLoading && (
+              {isCardio && !historyLoading && (
+                <div className="text-caption text-label-secondary">
+                  {lastCardio ? (
+                    <>
+                      <p>Last trained {formatDay(lastCardio.date)}</p>
+                      {lastCardio.sets
+                        .filter((s) => segmentSeconds(s) !== null)
+                        .sort((a, b) => a.set_number - b.set_number)
+                        .map((s) => (
+                          <p key={s.set_number} className="tabular font-semibold text-label">
+                            {formatSegment(s, { inclineUnit, metres: showsMetres(exercise.name) })}
+                          </p>
+                        ))}
+                    </>
+                  ) : (
+                    <p>Not logged yet</p>
+                  )}
+                </div>
+              )}
+              {!isCardio && !lastSetLoading && (
                 <p className="text-caption text-label-secondary">
                   {lastSet ? (
                     <>

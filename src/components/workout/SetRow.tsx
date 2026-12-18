@@ -67,7 +67,7 @@ const MAX_WEIGHT = 2000; // kg
 const MAX_REPS = 999;
 const MAX_SECONDS = 3600;
 
-function NumberField({
+export function NumberField({
   value,
   placeholder,
   onCommit,
@@ -77,10 +77,12 @@ function NumberField({
   onEditEnd,
   prefix = "",
   integer = false,
+  decimals = 2,
   max,
   openRef,
   loadRequest,
   step,
+  className,
 }: {
   /** How much the keypad's + and − change this value by. */
   step: number;
@@ -90,6 +92,9 @@ function NumberField({
   prefix?: string;
   /** Whole numbers only (reps, seconds) — no "." key, and no fractions stored. */
   integer?: boolean;
+  /** Decimal places kept when not `integer`. */
+  decimals?: number;
+  className?: string;
   /** Largest value accepted — anything above is clamped on commit. */
   max: number;
   /** Lets the row open this field programmatically (see the ✓ guard). */
@@ -155,9 +160,10 @@ function NumberField({
       setDraft(valueRef.current === null ? "" : String(valueRef.current));
       return;
     }
+    const scale = integer ? 1 : 10 ** decimals;
     // Whole numbers for reps/seconds, at most 2 decimals for weight, never
     // negative, never above `max` — values the backend can store.
-    const bounded = Math.min(max, Math.max(0, integer ? Math.round(parsed) : Math.round(parsed * 100) / 100));
+    const bounded = Math.min(max, Math.max(0, Math.round(parsed * scale) / scale));
     const next = trimmed === "" ? null : bounded;
     // Opening and closing a field without changing it isn't an edit — don't
     // queue a write for it.
@@ -196,7 +202,7 @@ function NumberField({
   // Starts from what's showing, or the placeholder if that's what ✓ would log.
   function handleStep(direction: 1 | -1) {
     const current = parseWeightDraft(draftRef.current) ?? parseWeightDraft(placeholder) ?? 0;
-    const next = String(Math.min(max, Math.max(0, Math.round((current + direction * step) * 100) / 100)));
+    const next = String(Math.min(max, Math.max(0, Math.round((current + direction * step) * 1000) / 1000)));
     replaceOnNextKeyRef.current = true;
     setDraft(next);
     draftRef.current = next;
@@ -257,6 +263,7 @@ function NumberField({
         "tabular h-10 w-full min-w-0 cursor-pointer rounded-control bg-fill text-center text-body font-semibold text-label",
         active && "outline-2 outline-offset-0 outline-blue",
         shown === "" && "font-normal text-label-tertiary",
+        className,
       )}
     >
       {shown ? prefix + shown : placeholder}
@@ -288,11 +295,7 @@ export function SetRow({
   // it gets the "new row" tint once. The row instance survives the optimistic →
   // real id swap (stable key in ExerciseCard), so this stays true, harmlessly.
   const [isNew] = useState(() => set.id.startsWith("optimistic-"));
-  // Completion feedback is purely visual sugar on top of the state change:
-  // `ring` bumps once per genuine tick so the check can emit one soft pulse.
-  const [ring, setRing] = useState(0);
   const openReps = useRef<(() => void) | null>(null);
-  const lastToggleAt = useRef(-Infinity);
 
   if (readOnly) {
     const weight = set.actual_weight;
@@ -412,26 +415,22 @@ export function SetRow({
         onEditEnd={() => onFieldEditEnd?.("reps")}
       />
 
-      <motion.button
-        type="button"
-        onClick={() => {
+      <CompleteButton
+        completed={set.completed}
+        label={
+          set.completed
+            ? `Set ${set.set_number} complete`
+            : `Mark set ${set.set_number} complete — starts the rest timer`
+        }
+        canComplete={() => {
           // A completed set with no reps (nothing typed, nothing to carry over
           // from last time) would be logged as a done set with no data — open
           // the reps field instead of ticking it off.
-          if (!set.completed && set.actual_reps === null && suggested.reps == null) {
-            openReps.current?.();
-            return;
-          }
-          // ✓ is a toggle, so a double tap used to tick *and untick* the set
-          // (restarting the rest timer twice on the way). A second tap this
-          // soon is the same intention repeated, not a request to undo.
-          const t = performance.now();
-          if (t - lastToggleAt.current < 400) return;
-          lastToggleAt.current = t;
-          if (!set.completed) {
-            setRing((n) => n + 1);
-            playCompleteFeedback();
-          }
+          if (set.actual_reps !== null || suggested.reps != null) return true;
+          openReps.current?.();
+          return false;
+        }}
+        onToggle={() =>
           onChange({
             completed: !set.completed,
             completed_at: set.completed ? null : new Date().toISOString(),
@@ -444,49 +443,9 @@ export function SetRow({
             ...(!set.completed && set.actual_reps === null && suggested.reps != null
               ? { actual_reps: suggested.reps }
               : {}),
-          });
-        }}
-        aria-pressed={set.completed}
-        aria-label={
-          set.completed
-            ? `Set ${set.set_number} complete`
-            : `Mark set ${set.set_number} complete — starts the rest timer`
+          })
         }
-        // initial={false}: no pop for sets that are *already* complete when the
-        // row mounts (opening the workout, coming back from exercise detail).
-        initial={false}
-        animate={set.completed ? { scale: [1, 1.14, 1] } : { scale: 1 }}
-        whileTap={{ scale: 0.9 }}
-        transition={{ duration: 0.24, ease: "easeOut" }}
-        className="relative flex size-11 shrink-0 cursor-pointer items-center justify-center"
-      >
-        {set.completed && ring > 0 && (
-          <motion.span
-            key={ring}
-            aria-hidden
-            initial={{ scale: 0.9, opacity: 0.45 }}
-            animate={{ scale: 1.7, opacity: 0 }}
-            transition={{ duration: 0.4, ease: "easeOut" }}
-            className="pointer-events-none absolute size-8 rounded-pill border-2 border-green"
-          />
-        )}
-        <span
-          className={cn(
-            "flex size-8 items-center justify-center rounded-pill transition-colors duration-150",
-            set.completed ? "bg-green text-background" : "bg-fill text-label-tertiary",
-          )}
-        >
-          <svg width="16" height="16" viewBox="0 0 20 20" fill="none">
-            <path
-              d="M4.5 10.5l3.6 3.6L15.5 6"
-              stroke="currentColor"
-              strokeWidth="2.6"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
-        </span>
-      </motion.button>
+      />
     </div>
   );
 
@@ -498,5 +457,80 @@ export function SetRow({
     >
       {row}
     </SwipeRow>
+  );
+}
+
+/** The ✓ at the end of a row. */
+export function CompleteButton({
+  completed,
+  label,
+  canComplete,
+  onToggle,
+}: {
+  completed: boolean;
+  label: string;
+  /** Asked before ticking (never before unticking); false leaves the row open. */
+  canComplete: () => boolean;
+  onToggle: () => void;
+}) {
+  // Completion feedback is purely visual sugar on top of the state change:
+  // `ring` bumps once per genuine tick so the check can emit one soft pulse.
+  const [ring, setRing] = useState(0);
+  const lastToggleAt = useRef(-Infinity);
+
+  return (
+    <motion.button
+      type="button"
+      onClick={() => {
+        if (!completed && !canComplete()) return;
+        // ✓ is a toggle, so a double tap used to tick *and untick* the set
+        // (restarting the rest timer twice on the way). A second tap this
+        // soon is the same intention repeated, not a request to undo.
+        const t = performance.now();
+        if (t - lastToggleAt.current < 400) return;
+        lastToggleAt.current = t;
+        if (!completed) {
+          setRing((n) => n + 1);
+          playCompleteFeedback();
+        }
+        onToggle();
+      }}
+      aria-pressed={completed}
+      aria-label={label}
+      // initial={false}: no pop for sets that are *already* complete when the
+      // row mounts (opening the workout, coming back from exercise detail).
+      initial={false}
+      animate={completed ? { scale: [1, 1.14, 1] } : { scale: 1 }}
+      whileTap={{ scale: 0.9 }}
+      transition={{ duration: 0.24, ease: "easeOut" }}
+      className="relative flex size-11 shrink-0 cursor-pointer items-center justify-center"
+    >
+      {completed && ring > 0 && (
+        <motion.span
+          key={ring}
+          aria-hidden
+          initial={{ scale: 0.9, opacity: 0.45 }}
+          animate={{ scale: 1.7, opacity: 0 }}
+          transition={{ duration: 0.4, ease: "easeOut" }}
+          className="pointer-events-none absolute size-8 rounded-pill border-2 border-green"
+        />
+      )}
+      <span
+        className={cn(
+          "flex size-8 items-center justify-center rounded-pill transition-colors duration-150",
+          completed ? "bg-green text-background" : "bg-fill text-label-tertiary",
+        )}
+      >
+        <svg width="16" height="16" viewBox="0 0 20 20" fill="none">
+          <path
+            d="M4.5 10.5l3.6 3.6L15.5 6"
+            stroke="currentColor"
+            strokeWidth="2.6"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      </span>
+    </motion.button>
   );
 }

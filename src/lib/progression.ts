@@ -5,7 +5,7 @@
  * (capped at 12). Every set at 12+ → weight up via an e1RM solve (Epley),
  * clamped to [+1 increment, +10%], with 8 reps per set.
  */
-import type { ExerciseHistoryEntry, SetType } from "@/types";
+import type { ExerciseHistoryEntry, Segment, SetType } from "@/types";
 
 const REP_MIN = 8;
 const REP_MAX = 12;
@@ -27,6 +27,8 @@ export interface Prescription {
   set_type: SetType;
   weight: number | null;
   reps: number | null;
+  /** Cardio only: the metrics to start the segment from (reps holds its seconds). */
+  metrics?: Partial<Segment>;
 }
 
 // Round down to the increment, then to 2 decimals so 3 × 2.5 never shows as 7.499999.
@@ -34,7 +36,7 @@ const roundDown = (x: number, inc: number) => Math.round(Math.floor(x / inc + 1e
 
 /**
  * The last session this exercise was actually done in. A session where it sat
- * on the card but every set was skipped (no reps) doesn't count — otherwise
+ * on the card but every set was skipped (no reps, no time) doesn't count — otherwise
  * skipping it once would wipe its sets and suggestions next time. History
  * comes newest first; `sessionId` is the workout in progress.
  */
@@ -42,7 +44,7 @@ export function lastPerformed<T extends Pick<ExerciseHistoryEntry, "workout_sess
   history: T[] | null | undefined,
   sessionId?: string,
 ): T | undefined {
-  return history?.find((h) => h.workout_session_id !== sessionId && h.sets.some((s) => s.actual_reps !== null));
+  return history?.find((h) => h.workout_session_id !== sessionId && h.sets.some((s) => s.actual_reps !== null || s.duration_seconds != null));
 }
 
 export interface Prescribed {

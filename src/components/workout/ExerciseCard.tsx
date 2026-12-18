@@ -2,12 +2,14 @@
 
 import { Card } from "@/components/ui/Card";
 import { MediaThumb } from "@/components/ui/MediaThumb";
+import { SegmentRow } from "@/components/workout/SegmentRow";
 import { SetRow } from "@/components/workout/SetRow";
 import { useExerciseHistory } from "@/hooks/use-exercises";
+import { formatClock, segmentSeconds } from "@/lib/cardio";
 import { weightColumnLabel, type EquipmentType } from "@/lib/equipment";
 import { lastPerformed } from "@/lib/progression";
 import { cn } from "@/lib/utils";
-import type { ExerciseType, Set, WorkoutExercise } from "@/types";
+import type { CardioField, ExerciseHistoryEntry, ExerciseType, Set, WorkoutExercise } from "@/types";
 import { AnimatePresence, motion } from "framer-motion";
 import Link from "next/link";
 import { setKeyAlias } from "@/hooks/use-workout-session";
@@ -23,6 +25,8 @@ interface ExerciseCardProps {
   mediaUrl?: string | null;
   /** Governs which fields sets in this card log — see SetRow. */
   exerciseType?: ExerciseType;
+  /** An array makes this a cardio card: its sets are segments — see lib/cardio. */
+  cardioFields?: CardioField[] | null;
   /** Governs how weights read and load in this card — see lib/equipment. */
   equipment?: EquipmentType | null;
   /** The workout being logged — excluded from the "Previous" lookup. */
@@ -50,6 +54,7 @@ function ExerciseCardImpl({
   muscle,
   mediaUrl,
   exerciseType,
+  cardioFields,
   equipment,
   sessionId,
   onChangeSet,
@@ -92,16 +97,25 @@ function ExerciseCardImpl({
   // "Previous" column so logging is a comparison, not a blank form.
   const { data: history } = useExerciseHistory(readOnly ? null : we.exercise_id, 5);
   const previousBySetNumber = useMemo(() => {
-    const map = new Map<number, { weight: number | null; reps: number | null }>();
+    const map = new Map<number, ExerciseHistoryEntry["sets"][number]>();
     // The in-progress workout can show up in its own history as soon as it
     // has sets — skip it, or "Previous" turns into what you just logged. So
     // does a session where this exercise was skipped (see lastPerformed).
     const lastEntry = lastPerformed(history, sessionId);
     for (const s of lastEntry?.sets ?? []) {
-      map.set(s.set_number, { weight: s.actual_weight, reps: s.actual_reps });
+      map.set(s.set_number, s);
     }
     return map;
   }, [history, sessionId]);
+  function previousFor(setNumber: number) {
+    const s = previousBySetNumber.get(setNumber);
+    return s && { weight: s.actual_weight, reps: s.actual_reps };
+  }
+
+  const noun = cardioFields ? "segment" : "set";
+  const totalSeconds = cardioFields
+    ? we.sets.reduce((sum, s) => sum + (segmentSeconds(s) ?? (readOnly ? 0 : (s.target_reps ?? 0))), 0)
+    : 0;
 
   // Placeholder card (see useAddExercise) — the server hasn't confirmed it, so
   // anything that would hit it (add set, swap, remove) waits a beat.
@@ -247,7 +261,7 @@ function ExerciseCardImpl({
           )}
           <p className="text-subhead text-white/70">
             {we.sets.length === 0 ? (
-              "No sets yet"
+              `No ${noun}s yet`
             ) : (
               <>
                 {/* Keyed on the count so it pops each time a set is ticked. */}
@@ -262,7 +276,7 @@ function ExerciseCardImpl({
                 >
                   {completed}
                 </span>
-                /{we.sets.length} sets
+                /{we.sets.length} {noun}s
                 {completed === we.sets.length && " ✓"}
               </>
             )}
@@ -273,7 +287,7 @@ function ExerciseCardImpl({
       <div className="flex flex-col gap-4 p-4">
         {we.sets.length > 0 && (
           <div className="flex flex-col gap-2">
-            {!readOnly && (
+            {!readOnly && !cardioFields && (
               <div
                 className={cn(
                   "grid gap-2 px-2",
@@ -302,7 +316,7 @@ function ExerciseCardImpl({
               {we.sets
                 .slice()
                 .sort((a, b) => a.set_number - b.set_number)
-                .map((set) => (
+                .map((set, i) => (
                   // A newly-added row unfolds into place. Three things used to
                   // make this look off: (1) the key changed when the server's
                   // real id replaced the optimistic one, so the row exited and
@@ -323,32 +337,50 @@ function ExerciseCardImpl({
                     }}
                     className="scroll-mt-24 scroll-mb-44 overflow-hidden"
                   >
-                    <SetRow
-                      set={set}
-                      previous={previousBySetNumber.get(set.set_number)}
-                      readOnly={readOnly}
-                      exerciseType={exerciseType}
-                      equipment={equipment}
-                      onChange={(patch) => onChangeSet(set.id, patch)}
-                      onDelete={() => onDeleteSet(set.id)}
-                      weightOverride={mirrorFor(set.id, "weight")}
-                      repsOverride={mirrorFor(set.id, "reps")}
-                      onFieldDraft={(field, draft) => setLiveEdit({ setId: set.id, field, draft })}
-                      onFieldEditEnd={(field) =>
-                        setLiveEdit((current) =>
-                          current?.setId === set.id && current.field === field ? null : current,
-                        )
-                      }
-                    />
+                    {cardioFields ? (
+                      <SegmentRow
+                        set={set}
+                        index={i + 1}
+                        fields={cardioFields}
+                        exerciseName={name}
+                        previous={previousBySetNumber.get(set.set_number)}
+                        readOnly={readOnly}
+                        onChange={(patch) => onChangeSet(set.id, patch)}
+                        onDelete={we.sets.length > 1 ? () => onDeleteSet(set.id) : undefined}
+                      />
+                    ) : (
+                      <SetRow
+                        set={set}
+                        previous={previousFor(set.set_number)}
+                        readOnly={readOnly}
+                        exerciseType={exerciseType}
+                        equipment={equipment}
+                        onChange={(patch) => onChangeSet(set.id, patch)}
+                        onDelete={() => onDeleteSet(set.id)}
+                        weightOverride={mirrorFor(set.id, "weight")}
+                        repsOverride={mirrorFor(set.id, "reps")}
+                        onFieldDraft={(field, draft) => setLiveEdit({ setId: set.id, field, draft })}
+                        onFieldEditEnd={(field) =>
+                          setLiveEdit((current) =>
+                            current?.setId === set.id && current.field === field ? null : current,
+                          )
+                        }
+                      />
+                    )}
                   </motion.div>
                 ))}
             </AnimatePresence>
+            {cardioFields && we.sets.length > 1 && (
+              <p className="tabular px-3 text-body font-semibold text-label">
+                Total time {formatClock(totalSeconds)}
+              </p>
+            )}
           </div>
         )}
 
         {!readOnly && (
           <AddSetButton
-            label={we.sets.length === 0 ? "Log first set" : "Add set"}
+            label={we.sets.length === 0 ? `Log first ${noun}` : `Add ${noun}`}
             onAdd={onAddSet}
             pending={addPending || unsaved}
           />
@@ -373,6 +405,7 @@ export const ExerciseCard = memo(
     a.muscle === b.muscle &&
     a.mediaUrl === b.mediaUrl &&
     a.exerciseType === b.exerciseType &&
+    a.cardioFields === b.cardioFields &&
     a.equipment === b.equipment &&
     a.sessionId === b.sessionId &&
     a.readOnly === b.readOnly &&

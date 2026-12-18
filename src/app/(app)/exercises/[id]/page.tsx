@@ -14,7 +14,9 @@ import { StatDisplay } from "@/components/ui/StatDisplay";
 import { TextField } from "@/components/ui/TextField";
 import { useExerciseHistory, useExercises, useUpdateExercise } from "@/hooks/use-exercises";
 import { useFavorite } from "@/hooks/use-favorites";
+import { useInclineUnit } from "@/hooks/use-incline-unit";
 import { useMuscles } from "@/hooks/use-muscles";
+import { formatSegment, segmentSeconds, showsMetres } from "@/lib/cardio";
 import { EQUIPMENT, formatWeight, parseEquipment, weightUnit } from "@/lib/equipment";
 import { formatDay, formatVolume, shortMuscleName } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -37,6 +39,8 @@ export default function ExerciseDetailPage() {
     () => exercises?.find((e) => e.id === exerciseId),
     [exercises, exerciseId],
   );
+  const isCardio = !!exercise?.cardio_fields;
+  const segmentOptions = { inclineUnit: useInclineUnit(), metres: showsMetres(exercise?.name ?? "") };
   const equipmentType = parseEquipment(exercise?.equipment);
   const muscleNameRaw = muscles?.find((m) => m.id === exercise?.muscle_id)?.name;
   const muscleName = muscleNameRaw ? shortMuscleName(muscleNameRaw) : undefined;
@@ -50,6 +54,8 @@ export default function ExerciseDetailPage() {
 
     for (const entry of history) {
       for (const set of entry.sets) {
+        // A segment left without a time was never done.
+        if (isCardio && segmentSeconds(set) === null) continue;
         const weight = set.actual_weight ?? 0;
         const reps = set.actual_reps ?? 0;
         totalSets += 1;
@@ -61,7 +67,7 @@ export default function ExerciseDetailPage() {
       }
     }
     return { best, bestReps, totalVolume, totalSets, sessions: history.length };
-  }, [history]);
+  }, [history, isCardio]);
 
   return (
     <>
@@ -172,33 +178,40 @@ export default function ExerciseDetailPage() {
       {stats && (
         <div className="flex flex-col gap-4">
           <Card className="flex flex-col gap-4">
-            <div className="flex items-end justify-between gap-3">
-              <div>
-                <p className="text-kicker text-accent-ink uppercase">
-                  Personal record
-                </p>
-                <p className="tabular text-stat text-label">
-                  {stats.best}
-                  <span className="text-body text-label-tertiary"> {weightUnit(equipmentType)}</span>
-                </p>
+            {!isCardio && (
+              <div className="flex items-end justify-between gap-3">
+                <div>
+                  <p className="text-kicker text-accent-ink uppercase">
+                    Personal record
+                  </p>
+                  <p className="tabular text-stat text-label">
+                    {stats.best}
+                    <span className="text-body text-label-tertiary"> {weightUnit(equipmentType)}</span>
+                  </p>
+                </div>
+                {stats.bestReps > 0 && (
+                  <p className="tabular pb-2 text-caption text-label-secondary">
+                    × {stats.bestReps} reps
+                  </p>
+                )}
               </div>
-              {stats.bestReps > 0 && (
-                <p className="tabular pb-2 text-caption text-label-secondary">
-                  × {stats.bestReps} reps
-                </p>
-              )}
-            </div>
+            )}
 
-            <div className="flex items-center justify-between border-t border-separator pt-3">
+            <div
+              className={cn(
+                "flex items-center justify-between",
+                isCardio ? "justify-around" : "border-t border-separator pt-3",
+              )}
+            >
               <StatDisplay value={stats.sessions} label="Sessions" />
               <div className="h-8 w-px bg-separator" />
-              <StatDisplay value={stats.totalSets} label="Sets" />
-              <div className="h-8 w-px bg-separator" />
-              <StatDisplay
-                value={formatVolume(stats.totalVolume)}
-                unit="kg"
-                label="Volume"
-              />
+              <StatDisplay value={stats.totalSets} label={isCardio ? "Segments" : "Sets"} />
+              {!isCardio && (
+                <>
+                  <div className="h-8 w-px bg-separator" />
+                  <StatDisplay value={formatVolume(stats.totalVolume)} unit="kg" label="Volume" />
+                </>
+              )}
             </div>
           </Card>
 
@@ -220,7 +233,21 @@ export default function ExerciseDetailPage() {
                 </div>
 
                 <ul className="flex flex-col gap-2">
-                  {entry.sets.map((set, i) => (
+                  {isCardio &&
+                    entry.sets
+                      .filter((set) => segmentSeconds(set) !== null)
+                      .sort((a, b) => a.set_number - b.set_number)
+                      .map((set, i) => (
+                        <li key={`${set.set_number}-${i}`} className="flex items-center gap-3 rounded-control bg-fill p-3">
+                          <span className="tabular w-5 shrink-0 text-center text-caption font-bold text-label-tertiary">
+                            {i + 1}
+                          </span>
+                          <span className="tabular min-w-0 flex-1 text-body font-medium text-label">
+                            {formatSegment(set, segmentOptions)}
+                          </span>
+                        </li>
+                      ))}
+                  {!isCardio && entry.sets.map((set, i) => (
                     <li
                       // set_number alone isn't guaranteed unique (WORKOUT-039).
                       key={`${set.set_number}-${i}`}
