@@ -25,11 +25,44 @@ export interface RestDays {
 
 export type ExerciseType = "body_weight" | "weighted" | "negative" | "timer";
 
+export type CardioField =
+  | "incline"
+  | "speed"
+  | "distance"
+  | "elevation_gain"
+  | "resistance"
+  | "level"
+  | "cadence"
+  | "floors"
+  | "steps"
+  | "jumps";
+
+export type InclineUnit = "percent" | "degrees";
+
+/** One stretch of cardio, stored on its own Set row (see lib/cardio). */
+export interface Segment {
+  duration_seconds: number | null;
+  incline_value: number | null;
+  incline_unit: InclineUnit | null;
+  speed_kmh: number | null;
+  distance_m: number | null;
+  elevation_gain_m: number | null;
+  resistance: number | null;
+  level: number | null;
+  cadence_rpm: number | null;
+  floors: number | null;
+  steps: number | null;
+  jumps: number | null;
+}
+
 export interface Exercise {
   id: string;
   name: string;
   muscle_id: string;
   exercise_type: ExerciseType;
+  /** Metrics a cardio exercise logs besides time, in form order ([] = time
+   *  only); null for everything else. Missing until the backend supports it. */
+  cardio_fields?: CardioField[] | null;
   /** Legacy field the API still populates when thumbnail_url is null. */
   pic?: string | null;
   /** Small still, cloud-hosted — icon-sized uses (search rows, lists). */
@@ -63,7 +96,7 @@ export interface Split {
 
 export type SetType = "standard" | "warmup" | "drop" | "failure";
 
-export interface Set {
+export interface Set extends Partial<Segment> {
   id: string;
   set_number: number;
   set_type: SetType;
@@ -105,10 +138,11 @@ export interface WorkoutSessionSummary {
 export interface ExerciseHistoryEntry {
   workout_session_id: string;
   date: string;
-  sets: Pick<
+  sets: (Pick<
     Set,
     "set_number" | "set_type" | "actual_weight" | "actual_reps" | "actual_rir"
-  >[];
+  > &
+    Partial<Segment>)[];
 }
 
 export interface LastSet {

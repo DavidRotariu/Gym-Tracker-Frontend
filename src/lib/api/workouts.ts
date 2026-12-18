@@ -1,5 +1,5 @@
 import { apiRequest } from "./client";
-import type { Set, SetType, WorkoutExercise, WorkoutSession, WorkoutSessionSummary } from "@/types";
+import type { Segment, Set, SetType, WorkoutExercise, WorkoutSession, WorkoutSessionSummary } from "@/types";
 
 export function startWorkout(splitId: string | null) {
   return apiRequest<WorkoutSession>("/workouts", {
@@ -83,7 +83,7 @@ export function deleteSuperset(workoutId: string, supersetGroupId: number) {
   );
 }
 
-export interface SetInput {
+export interface SetInput extends Partial<Segment> {
   set_number: number;
   set_type: SetType;
   target_weight: number | null;

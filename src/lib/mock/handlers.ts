@@ -5,6 +5,7 @@ import type {
   ExerciseHistoryEntry,
   LastSet,
   Membership,
+  Segment,
   Set,
   Split,
   WorkoutExercise,
@@ -68,6 +69,31 @@ const PROFILE_PICTURE_MAX_BYTES = 5 * 1024 * 1024;
 const API_SET_TYPES = ["standard", "warmup", "drop", "failure"];
 const badSetType = (body: Partial<Set>) =>
   body.set_type !== undefined && !API_SET_TYPES.includes(body.set_type);
+
+const NO_SEGMENT: Segment = {
+  duration_seconds: null,
+  incline_value: null,
+  incline_unit: null,
+  speed_kmh: null,
+  distance_m: null,
+  elevation_gain_m: null,
+  resistance: null,
+  level: null,
+  cadence_rpm: null,
+  floors: null,
+  steps: null,
+  jumps: null,
+};
+const segmentKeys = Object.keys(NO_SEGMENT) as (keyof Segment)[];
+
+/** The segment rules from docs/API_ARCHITECTURE.md, checked on the set as it would be saved. */
+function badSegment(set: Partial<Set>, exercise: Exercise | undefined): boolean {
+  if (!exercise?.cardio_fields) return segmentKeys.some((k) => set[k] != null);
+  if ((set.incline_value == null) !== (set.incline_unit == null)) return true;
+  if (segmentKeys.some((k) => k !== "incline_unit" && set[k] != null && !(Number(set[k]) >= 0))) return true;
+  if (set.duration_seconds != null && !(Number.isInteger(set.duration_seconds) && set.duration_seconds > 0)) return true;
+  return !!set.completed && set.duration_seconds == null && set.actual_reps == null;
+}
 
 export const handlers = [
   http.post("/auth/signup", async ({ request }) => {
@@ -202,6 +228,7 @@ export const handlers = [
             actual_weight: s.actual_weight,
             actual_reps: s.actual_reps,
             actual_rir: s.actual_rir,
+            ...(Object.fromEntries(segmentKeys.map((k) => [k, s[k] ?? null])) as unknown as Segment),
           })),
         });
       }
@@ -530,6 +557,9 @@ export const handlers = [
     const we = session.exercises.find((e) => e.id === weId)!;
     const body = (await request.json()) as Omit<Set, "id" | "completed_at">;
     if (badSetType(body)) return errorResponse(422, "Unknown set type.");
+    if (badSegment(body, db.exercises.find((e) => e.id === we.exercise_id))) {
+      return errorResponse(422, "Invalid segment.");
+    }
     if (we.sets.some((s) => s.set_number === body.set_number)) {
       return errorResponse(409, "You cannot add this set.");
     }
@@ -549,16 +579,21 @@ export const handlers = [
     const db = getDb();
     const setId = params.id as string;
     let target: Set | undefined;
+    let exercise: Exercise | undefined;
     for (const session of db.workoutSessions) {
       if (session.user_id !== userId) continue;
       for (const we of session.exercises) {
         const found = we.sets.find((s) => s.id === setId);
-        if (found) target = found;
+        if (found) {
+          target = found;
+          exercise = db.exercises.find((e) => e.id === we.exercise_id);
+        }
       }
     }
     if (!target) return errorResponse(404, "Set not found.");
     const patch = (await request.json()) as Partial<Set>;
     if (badSetType(patch)) return errorResponse(422, "Unknown set type.");
+    if (badSegment({ ...target, ...patch }, exercise)) return errorResponse(422, "Invalid segment.");
     Object.assign(target, patch);
     if (patch.completed && !target.completed_at) {
       target.completed_at = new Date().toISOString();

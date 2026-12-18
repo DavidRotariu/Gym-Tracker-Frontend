@@ -389,6 +389,39 @@ session into a superset (pass their `WorkoutExercise` ids).
 // response 204
 ```
 
+### Cardio segments
+
+A cardio segment is one set. There is no separate segments array or endpoint.
+
+- Exercises gain `cardio_fields`: an ordered array of `incline`, `speed`,
+  `distance`, `elevation_gain`, `resistance`, `level`, `cadence`, `floors`,
+  `steps`, `jumps` for cardio (`[]` = time only), `null` for everything else.
+- Sets gain these nullable fields, accepted by
+  `POST /workout-exercises/{id}/sets` and `PATCH /sets/{id}` (`null` clears one):
+
+| Field | Type |
+|---|---|
+| `duration_seconds` | integer > 0 |
+| `incline_value` + `incline_unit` (`percent` \| `degrees`) | decimal; both or neither |
+| `speed_kmh`, `distance_m`, `elevation_gain_m`, `resistance`, `level` | decimal >= 0 |
+| `cadence_rpm`, `floors`, `steps`, `jumps` | integer >= 0 |
+
+- They are returned wherever sets are: `GET /workouts/{id}`,
+  `GET /exercises/{id}/history`, and the set `POST`/`PATCH` responses.
+- `duration_seconds` is required only once `completed` is true: rows are
+  created before they're filled in, with last time's seconds in `target_reps`
+  and the metrics prefilled.
+- Cardio logged earlier keeps its seconds in `actual_reps`, with
+  `duration_seconds` null. Such a set can be completed as it is.
+
+```json
+// POST /workout-exercises/{id}/sets
+{ "set_number": 2, "set_type": "standard", "target_reps": 1200, "completed": false,
+  "incline_value": 12, "incline_unit": "percent", "speed_kmh": 5.5 }
+// PATCH /sets/{id}
+{ "completed": true, "completed_at": "2026-08-04T18:25:00Z", "duration_seconds": 1200 }
+```
+
 ### Users
 
 **`GET /users/get-qr`**

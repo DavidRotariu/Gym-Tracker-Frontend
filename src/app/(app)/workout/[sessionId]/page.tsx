@@ -28,6 +28,7 @@ import {
 import type { SetPatch } from "@/hooks/use-workout-session";
 import { freshlyStarted, useCloseOutWorkout, useDeleteWorkout, usePatchWorkout, useWorkout } from "@/hooks/use-workouts";
 import { getExerciseHistory } from "@/lib/api/exercises";
+import { copyMetrics, segmentSeconds } from "@/lib/cardio";
 import { parseEquipment, weightStep } from "@/lib/equipment";
 import { MAX_WORKOUT_MS, formatElapsed, hasCompletedSets, shortMuscleName, workoutEndTime } from "@/lib/format";
 import { isProgrammaticScroll, scrollIntoViewQuietly } from "@/lib/scroll";
@@ -235,6 +236,10 @@ export default function WorkoutSessionPage() {
   );
   const exerciseType = useMemo(
     () => new Map(exercises?.map((e) => [e.id, e.exercise_type])),
+    [exercises],
+  );
+  const cardioFields = useMemo(
+    () => new Map(exercises?.map((e) => [e.id, e.cardio_fields])),
     [exercises],
   );
   const exerciseEquipment = useMemo(
@@ -474,12 +479,26 @@ export default function WorkoutSessionPage() {
    * What to preset each set to: last time's sets (same count and types), with
    * the working sets pushed one step on by the progression calculator — one weight
    * for all sets: same weight with more reps, or a step up at the top of the range (see lib/progression). Empty if never trained.
+   * Cardio repeats last time's segments as they were, or starts with a blank one.
    */
   async function presetsFor(exerciseId: string): Promise<Prescription[]> {
     const history = await getExerciseHistory(exerciseId, { limit: HISTORY_LOOKBACK }).catch(() => null);
     const last = lastPerformed(history, sessionId);
-    if (!last) return [];
     const exercise = exercises?.find((e) => e.id === exerciseId);
+    const fields = exercise?.cardio_fields;
+    if (fields) {
+      const done = (last?.sets ?? [])
+        .filter((s) => segmentSeconds(s) !== null)
+        .sort((a, b) => a.set_number - b.set_number);
+      if (done.length === 0) return [{ set_type: "standard", weight: null, reps: null }];
+      return done.map((s) => ({
+        set_type: "standard",
+        weight: null,
+        reps: segmentSeconds(s),
+        metrics: copyMetrics(s, fields),
+      }));
+    }
+    if (!last) return [];
     return prescribeSession(last.sets, {
       weighted: exercise?.exercise_type === "weighted",
       increment: weightStep(parseEquipment(exercise?.equipment)),
@@ -491,6 +510,8 @@ export default function WorkoutSessionPage() {
    * its suggestion — no tapping "Add set" N times. Suggestions go in target_*,
    * never actual_*: a set is only logged data once ✓ copies them over (see
    * SetRow), so a skipped set can't pass for a done one in next time's history.
+   * Cardio metrics are filled in for real, so they can be cleared; there it's
+   * the time, still only a target, that makes a segment done.
    */
   function presetSets(weId: string, exerciseId: string, presets: Prescription[]) {
     const we = qc
@@ -514,6 +535,7 @@ export default function WorkoutSessionPage() {
             actual_reps: null,
             actual_rir: null,
             completed: false,
+            ...p.metrics,
           },
         })
         .catch(() => issuedSetNumber.current.delete(weId));
@@ -557,6 +579,7 @@ export default function WorkoutSessionPage() {
     const setNumber =
       Math.max(0, issuedSetNumber.current.get(weId) ?? 0, ...we.sets.map((s) => s.set_number)) + 1;
     issuedSetNumber.current.set(weId, setNumber);
+    const fields = cardioFields.get(we.exercise_id);
 
     // mutateAsync, not mutate(…, callbacks): React Query only runs per-call
     // callbacks for the *latest* call on a hook, so with several taps in
@@ -570,12 +593,14 @@ export default function WorkoutSessionPage() {
           // Suggest what the set above did (or was suggested), as a target
           // only — see presetSets for why it's never actual_*.
           target_weight: previous?.actual_weight ?? previous?.target_weight ?? null,
-          target_reps: previous?.actual_reps ?? previous?.target_reps ?? null,
+          // A new cardio segment repeats the metrics but not the time.
+          target_reps: fields ? null : (previous?.actual_reps ?? previous?.target_reps ?? null),
           target_rir: null,
           actual_weight: null,
           actual_reps: null,
           actual_rir: null,
           completed: false,
+          ...(fields && previous ? copyMetrics(previous, fields) : {}),
         },
       })
       .then(
@@ -600,7 +625,11 @@ export default function WorkoutSessionPage() {
       ?.exercises.flatMap((e) => e.sets)
       .find((s) => s.id === createdId);
     if (!now || now.completed || now.actual_weight !== null || now.actual_reps !== null) return;
-    patchSets.mutate([{ id: createdId, patch: { target_weight: last.weight, target_reps: last.reps } }]);
+    const fields = cardioFields.get(we.exercise_id);
+    if (fields && (now.duration_seconds != null || Object.keys(copyMetrics(now, fields)).length > 0)) return;
+    patchSets.mutate([
+      { id: createdId, patch: { target_weight: last.weight, target_reps: last.reps, ...last.metrics } },
+    ]);
   }
 
   /**
@@ -939,6 +968,7 @@ export default function WorkoutSessionPage() {
                           muscle={exerciseMuscle.get(we.exercise_id)}
                           mediaUrl={exerciseMedia.get(we.exercise_id)}
                           exerciseType={exerciseType.get(we.exercise_id)}
+                          cardioFields={cardioFields.get(we.exercise_id)}
                           equipment={exerciseEquipment.get(we.exercise_id)}
                           sessionId={sessionId}
                           onChangeSet={(setId, patch) => latest.current.handleChangeSet(we, setId, patch)}
