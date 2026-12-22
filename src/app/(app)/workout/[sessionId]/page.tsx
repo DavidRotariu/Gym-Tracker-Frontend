@@ -155,7 +155,12 @@ export default function WorkoutSessionPage() {
 
   const { data: session, isLoading, error: loadError, refetch, isFetching } = useWorkout(sessionId);
   const { data: split } = useSplit(session?.split_id ?? null);
-  const { data: exercises } = useExercises();
+  const {
+    data: exercises,
+    error: exercisesError,
+    refetch: refetchExercises,
+    isFetching: exercisesFetching,
+  } = useExercises();
   const { data: muscles } = useMuscles();
 
   const patchWorkout = usePatchWorkout(sessionId);
@@ -821,24 +826,33 @@ export default function WorkoutSessionPage() {
     latest.current = { handleChangeSet, handleAddSet, handleDeleteSet, confirmRemove, confirmSwap };
   });
 
-  if (!session && loadError) {
+  // The cards need the exercise list too: without it a cardio segment would
+  // render as an editable kg × reps set, and save as one.
+  const failure = (!session && loadError) || (!exercises && exercisesError);
+  if (failure) {
     // No error state used to mean an endless skeleton — and with the session
     // bar not rendered and the tab bar hidden here, no way out of it.
-    const gone = loadError instanceof ApiRequestError && loadError.status === 404;
+    const gone = !session && failure instanceof ApiRequestError && failure.status === 404;
     return (
       <div className="pt-[calc(env(safe-area-inset-top)+64px)]">
         <Card flush>
           <EmptyState
             title={gone ? "This workout no longer exists" : "Couldn't load this workout"}
-            description={gone ? "It may have been discarded." : loadError.message}
+            description={gone ? "It may have been discarded." : failure.message}
             action={
               <div className="flex gap-2">
                 <Button variant="secondary" onClick={() => router.push("/home")}>
                   Home
                 </Button>
                 {!gone && (
-                  <Button onClick={() => refetch()} disabled={isFetching}>
-                    {isFetching ? "Retrying…" : "Try again"}
+                  <Button
+                    onClick={() => {
+                      if (!session) void refetch();
+                      if (!exercises) void refetchExercises();
+                    }}
+                    disabled={isFetching || exercisesFetching}
+                  >
+                    {isFetching || exercisesFetching ? "Retrying…" : "Try again"}
                   </Button>
                 )}
               </div>
@@ -849,7 +863,7 @@ export default function WorkoutSessionPage() {
     );
   }
 
-  if (isLoading || !session) {
+  if (isLoading || !session || !exercises) {
     return (
       <div className="flex flex-col gap-3 pt-[calc(env(safe-area-inset-top)+64px)]">
         {Array.from({ length: 3 }).map((_, i) => (

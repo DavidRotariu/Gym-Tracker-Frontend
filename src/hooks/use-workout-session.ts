@@ -290,8 +290,12 @@ export function usePatchSets(sessionId: string) {
       );
       return { undo, patchById };
     },
-    onError: (_err, _updates, context) => {
+    onError: async (_err, _updates, context) => {
       if (!context) return;
+      // A request can fail before the optimistic value has rendered. Undone in
+      // that same render, the field sees no change and keeps showing the number
+      // that was never saved, so give it time to render first.
+      await new Promise((resolve) => setTimeout(resolve, 50));
       const undoById = new Map(context.undo.map((u) => [u.id, u.patch]));
       updateExercises(qc, sessionId, (list) =>
         list.map((we) => !we.sets.some((s) => undoById.has(s.id)) ? we : ({

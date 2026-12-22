@@ -29,9 +29,17 @@ export default function ExerciseDetailPage() {
   const params = useParams<{ id: string }>();
   const exerciseId = params.id;
 
-  const { data: exercises } = useExercises();
+  const {
+    data: exercises,
+    error: exercisesError,
+    refetch: refetchExercises,
+    isFetching: exercisesFetching,
+  } = useExercises();
   const { data: muscles } = useMuscles();
-  const { data: history, isLoading, error: historyError, refetch, isFetching } = useExerciseHistory(exerciseId);
+  const { data: history, isLoading: historyLoading, error: historyError, refetch, isFetching } = useExerciseHistory(exerciseId);
+  // Until the exercise list says whether this is cardio, its logs would read as kg × reps.
+  const loadError = (!history && historyError) || (!exercises && exercisesError);
+  const isLoading = !loadError && (historyLoading || !exercises);
   const { favorited, toggle, pending } = useFavorite(exerciseId);
   const [editOpen, setEditOpen] = useState(false);
 
@@ -140,16 +148,22 @@ export default function ExerciseDetailPage() {
         </div>
       )}
 
-      {!isLoading && !stats && (
+      {!isLoading && (loadError || !stats) && (
         <Card flush>
-          {historyError ? (
+          {loadError ? (
             // A failed load used to read as "No logs yet".
             <EmptyState
               title="Couldn't load history"
-              description={historyError.message}
+              description={loadError.message}
               action={
-                <Button onClick={() => refetch()} disabled={isFetching}>
-                  {isFetching ? "Retrying…" : "Try again"}
+                <Button
+                  onClick={() => {
+                    if (!history) void refetch();
+                    if (!exercises) void refetchExercises();
+                  }}
+                  disabled={isFetching || exercisesFetching}
+                >
+                  {isFetching || exercisesFetching ? "Retrying…" : "Try again"}
                 </Button>
               }
             />
@@ -175,7 +189,7 @@ export default function ExerciseDetailPage() {
         </div>
       )}
 
-      {stats && (
+      {!isLoading && !loadError && stats && (
         <div className="flex flex-col gap-4">
           <Card className="flex flex-col gap-4">
             {!isCardio && (
